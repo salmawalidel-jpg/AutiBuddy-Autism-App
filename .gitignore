@@ -1,0 +1,33 @@
+# Flutter
+AutiBuddy-Frontend-main/build/
+AutiBuddy-Frontend-main/.dart_tool/
+AutiBuddy-Frontend-main/.flutter-plugins
+AutiBuddy-Frontend-main/.flutter-plugins-dependencies
+AutiBuddy-Frontend-main/.packages
+
+# Android generated
+AutiBuddy-Frontend-main/android/.gradle/
+AutiBuddy-Frontend-main/android/app/build/
+
+# .NET Backend
+AutiBuddy-Backend-main/bin/
+AutiBuddy-Backend-main/obj/
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+.vs/
+
+# Secrets
+.env
+*.env
+
+# System
+.DS_Store
+Thumbs.db
