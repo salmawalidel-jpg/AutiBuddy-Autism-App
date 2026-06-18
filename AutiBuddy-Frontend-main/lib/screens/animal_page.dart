@@ -1,33 +1,83 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 
 import 'animal_page2.dart';
 
-class AnimalPage extends StatelessWidget {
+class AnimalPage extends StatefulWidget {
   const AnimalPage({super.key});
+
+  @override
+  State<AnimalPage> createState() => _AnimalPageState();
+}
+
+class _AnimalPageState extends State<AnimalPage> {
+  final FlutterTts tts = FlutterTts();
 
   Future<void> updateCorrectAnimalAnswer(BuildContext context) async {
     final user = FirebaseAuth.instance.currentUser;
 
     if (user == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('User not logged in')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('User not logged in')),
+      );
       return;
     }
 
     try {
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).update(
-        {'correctAnimalAnswers': FieldValue.increment(1)},
-      );
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
+        'correctAnimalAnswers': FieldValue.increment(1),
+      });
     } catch (e) {
-      print('Update progress error: $e');
+      debugPrint('Update progress error: $e');
 
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to update progress: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update progress: $e')),
+      );
     }
+  }
+
+  Future<void> showSuccessFeedback(BuildContext context) async {
+    final List<Map<String, String>> encouragements = [
+      {
+        "text": "🎉 Great job!",
+        "speech": "Great job",
+      },
+      {
+        "text": "⭐ Well done!",
+        "speech": "Well done",
+      },
+    ];
+
+    final Map<String, String> selected =
+        encouragements[Random().nextInt(encouragements.length)];
+
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          selected["text"] ?? "Great job!",
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+
+    await tts.setLanguage("en-US");
+    await tts.setSpeechRate(0.45);
+    await tts.setPitch(1.0);
+    await tts.speak(selected["speech"] ?? "Great job");
+
+    await Future.delayed(const Duration(seconds: 1));
   }
 
   void showWrongAnswer(BuildContext context) {
@@ -37,6 +87,12 @@ class AnimalPage extends StatelessWidget {
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  @override
+  void dispose() {
+    tts.stop();
+    super.dispose();
   }
 
   @override
@@ -60,14 +116,20 @@ class AnimalPage extends StatelessWidget {
               const Center(
                 child: Text(
                   "Animals 💙",
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
 
               const SizedBox(height: 20),
 
               Center(
-                child: Image.asset('assets/images/giraffe.jpg', height: 140),
+                child: Image.asset(
+                  'assets/images/giraffe.jpg',
+                  height: 140,
+                ),
               ),
 
               const SizedBox(height: 25),
@@ -89,7 +151,10 @@ class AnimalPage extends StatelessWidget {
                   onPressed: () {
                     Navigator.pop(context);
                   },
-                  child: const Text("Back", style: TextStyle(fontSize: 18)),
+                  child: const Text(
+                    "Back",
+                    style: TextStyle(fontSize: 18),
+                  ),
                 ),
               ),
             ],
@@ -107,9 +172,15 @@ class AnimalPage extends StatelessWidget {
 
           if (!context.mounted) return;
 
+          await showSuccessFeedback(context);
+
+          if (!context.mounted) return;
+
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (context) => const AnimalPage2()),
+            MaterialPageRoute(
+              builder: (context) => const AnimalPage2(),
+            ),
           );
         } else {
           showWrongAnswer(context);
@@ -119,11 +190,17 @@ class AnimalPage extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 12),
         child: Row(
           children: [
-            CircleAvatar(radius: 30, backgroundImage: AssetImage(image)),
+            CircleAvatar(
+              radius: 30,
+              backgroundImage: AssetImage(image),
+            ),
             const SizedBox(width: 12),
             Text(
               text,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w500),
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ],
         ),

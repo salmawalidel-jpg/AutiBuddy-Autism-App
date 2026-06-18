@@ -1,40 +1,105 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 
 import 'number_page2.dart';
 
-class NumbersPage extends StatelessWidget {
+class NumbersPage extends StatefulWidget {
   const NumbersPage({super.key});
 
-  Future<void> updateCorrectNumberAnswer(BuildContext context) async {
-    final user = FirebaseAuth.instance.currentUser;
+  @override
+  State<NumbersPage> createState() => _NumbersPageState();
+}
 
-    if (user == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('User not logged in')),
-      );
-      return;
-    }
+class _NumbersPageState extends State<NumbersPage> {
+  final FlutterTts tts = FlutterTts();
+
+  Future<void> updateCorrectNumberAnswer() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
 
     try {
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
         'correctNumberAnswers': FieldValue.increment(1),
-      });
+      }, SetOptions(merge: true));
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to update progress')),
-      );
+      debugPrint('Failed to update progress: $e');
     }
   }
 
-  void showWrongAnswer(BuildContext context) {
+  Future<void> showSuccessFeedback() async {
+    final List<Map<String, String>> encouragements = [
+      {"text": "🎉 Great job!", "speech": "Great job"},
+      {"text": "⭐ Well done!", "speech": "Well done"},
+    ];
+
+    final selected = encouragements[Random().nextInt(encouragements.length)];
+
+    if (!mounted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return Center(
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 35, vertical: 28),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(25),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.25),
+                    blurRadius: 18,
+                    offset: const Offset(0, 7),
+                  ),
+                ],
+              ),
+              child: Text(
+                selected["text"] ?? "🎉 Great job!",
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF2E7D32),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    await tts.setLanguage("en-US");
+    await tts.setSpeechRate(0.45);
+    await tts.setPitch(1.0);
+    await tts.speak(selected["speech"] ?? "Great job");
+
+    await Future.delayed(const Duration(seconds: 2));
+
+    if (mounted) {
+      Navigator.of(context, rootNavigator: true).pop();
+    }
+  }
+
+  void showWrongAnswer() {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Try again 😊'),
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  @override
+  void dispose() {
+    tts.stop();
+    super.dispose();
   }
 
   @override
@@ -58,7 +123,10 @@ class NumbersPage extends StatelessWidget {
               const Center(
                 child: Text(
                   "Numbers 💙",
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
 
@@ -73,9 +141,9 @@ class NumbersPage extends StatelessWidget {
 
               const SizedBox(height: 25),
 
-              buildItem("EIGHT", 'assets/images/8.jpg', context),
-              buildItem("FOUR", 'assets/images/4.jpg', context),
-              buildItem("ONE", 'assets/images/1.jpg', context),
+              buildItem("EIGHT", 'assets/images/8.jpg'),
+              buildItem("FOUR", 'assets/images/4.jpg'),
+              buildItem("ONE", 'assets/images/1.jpg'),
 
               const Spacer(),
 
@@ -103,13 +171,15 @@ class NumbersPage extends StatelessWidget {
     );
   }
 
-  Widget buildItem(String text, String image, BuildContext context) {
+  Widget buildItem(String text, String image) {
     return InkWell(
       onTap: () async {
         if (text == "ONE") {
-          await updateCorrectNumberAnswer(context);
+          await showSuccessFeedback();
 
-          if (!context.mounted) return;
+          updateCorrectNumberAnswer();
+
+          if (!mounted) return;
 
           Navigator.push(
             context,
@@ -118,7 +188,7 @@ class NumbersPage extends StatelessWidget {
             ),
           );
         } else {
-          showWrongAnswer(context);
+          showWrongAnswer();
         }
       },
       child: Padding(

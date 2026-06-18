@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'excrise_screens.dart';
@@ -31,11 +32,12 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
   bool isRecording = false;
   bool isUploading = false;
 
+  bool showCelebration = false;
+  String celebrationText = "";
+
   String statusText = "Press Play Sound";
 
-  static const int apiChildId = 4;
-
-  // غيّري الرقم لو Strawberry في Swagger له ID مختلف
+  static const int apiChildId = 1;
   static const int apiContentItemId = 11;
 
   Future<void> speakStrawberry() async {
@@ -73,7 +75,7 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
 
     setState(() {
       isRecording = true;
-      statusText = "Recording... say Strawberry";
+      statusText = "Listening... say Strawberry";
     });
 
     debugPrint("Recording Started");
@@ -105,7 +107,7 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
 
     setState(() {
       isRecording = false;
-      statusText = "Recording saved. Ready to upload.";
+      statusText = "Sending...";
     });
 
     debugPrint("Recording Stopped");
@@ -164,9 +166,8 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
       final bool success = data["success"] == true;
       final String recognizedText = data["recognizedText"]?.toString() ?? "";
 
-      final userRef = FirebaseFirestore.instance
-          .collection("users")
-          .doc(user.uid);
+      final userRef =
+          FirebaseFirestore.instance.collection("users").doc(user.uid);
 
       await FirebaseFirestore.instance.runTransaction((transaction) async {
         final snapshot = await transaction.get(userRef);
@@ -202,16 +203,30 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
       showMessage(
         success ? "Good pronunciation: $accuracy%" : "Try again: $accuracy%",
       );
+
+      if (success) {
+        await showSuccessFeedback();
+      }
     } catch (e) {
       debugPrint("Upload Error: $e");
+
+      String errorMessage = e.toString();
+
+      if (e is DioException) {
+        debugPrint("API Error Status Code: ${e.response?.statusCode}");
+        debugPrint("API Error Response: ${e.response?.data}");
+
+        errorMessage =
+            e.response?.data?.toString() ?? e.message ?? e.toString();
+      }
 
       if (!mounted) return;
 
       setState(() {
-        statusText = "Upload failed";
+        statusText = "Upload failed: $errorMessage";
       });
 
-      showMessage("Error: $e");
+      showMessage("API Error: $errorMessage");
     } finally {
       if (mounted) {
         setState(() {
@@ -219,6 +234,68 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
         });
       }
     }
+  }
+
+  Future<void> sayIt() async {
+    if (isRecording || isUploading) return;
+
+    try {
+      await startRecording();
+
+      await Future.delayed(const Duration(seconds: 4));
+
+      await stopRecording();
+
+      if (recordedWavBytes != null) {
+        await uploadAudio();
+      }
+    } catch (e) {
+      debugPrint("Say It Error: $e");
+
+      if (!mounted) return;
+
+      setState(() {
+        statusText = "Something went wrong";
+      });
+
+      showMessage("Error: $e");
+    }
+  }
+
+  Future<void> showSuccessFeedback() async {
+    final List<Map<String, String>> encouragements = [
+      {
+        "text": "🎉 Great job!",
+        "speech": "Great job",
+      },
+      {
+        "text": "⭐ Well done!",
+        "speech": "Well done",
+      },
+    ];
+
+    final Map<String, String> selected =
+        encouragements[Random().nextInt(encouragements.length)];
+
+    if (!mounted) return;
+
+    setState(() {
+      showCelebration = true;
+      celebrationText = selected["text"] ?? "";
+    });
+
+    await tts.setLanguage("en-US");
+    await tts.setSpeechRate(0.45);
+    await tts.setPitch(1.0);
+    await tts.speak(selected["speech"] ?? "Well done");
+
+    await Future.delayed(const Duration(seconds: 2));
+
+    if (!mounted) return;
+
+    setState(() {
+      showCelebration = false;
+    });
   }
 
   Uint8List buildWavFile({
@@ -272,7 +349,10 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
 
   void showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ),
     );
   }
 
@@ -300,11 +380,9 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
               children: [
                 const SizedBox(height: 20),
 
-                // صورة الفراولة
                 ElevatedButton(
                   onPressed: () {
-                    // لو عايزة الصورة كمان تنطق Strawberry اكتبي هنا:
-                    // speakStrawberry();
+                    // لو عايزة الصورة كمان تنطق Strawberry اكتبي هنا: speakStrawberry();
                   },
                   style: ElevatedButton.styleFrom(
                     padding: EdgeInsets.zero,
@@ -335,11 +413,9 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
 
                 const SizedBox(height: 30),
 
-                // اسم العنصر
                 TextButton(
                   onPressed: () {
-                    // لو عايزة الكلمة كمان تنطق Strawberry اكتبي هنا:
-                    // speakStrawberry();
+                    // لو عايزة الكلمة كمان تنطق Strawberry اكتبي هنا: speakStrawberry();
                   },
                   child: const Text(
                     'The Strawberry',
@@ -356,12 +432,27 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
                 Text(
                   statusText,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 14, color: Colors.grey),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: Colors.grey,
+                  ),
                 ),
+
+                const SizedBox(height: 12),
+
+                if (showCelebration)
+                  Text(
+                    celebrationText,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 34,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF2E9CCA),
+                    ),
+                  ),
 
                 const SizedBox(height: 20),
 
-                // زرار Play sound ينطق Strawberry
                 SizedBox(
                   width: 250,
                   height: 55,
@@ -389,58 +480,27 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
 
                 SizedBox(
                   width: 250,
-                  height: 45,
+                  height: 55,
                   child: ElevatedButton(
-                    onPressed: isRecording ? null : startRecording,
+                    onPressed: (isRecording || isUploading) ? null : sayIt,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF2E9CCA),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(30),
                       ),
-                    ),
-                    child: const Text(
-                      'Start Recording',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 8),
-
-                SizedBox(
-                  width: 250,
-                  height: 45,
-                  child: ElevatedButton(
-                    onPressed: isRecording ? stopRecording : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.orange,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30),
-                      ),
-                    ),
-                    child: const Text(
-                      'Stop Recording',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 8),
-
-                SizedBox(
-                  width: 250,
-                  height: 45,
-                  child: ElevatedButton(
-                    onPressed: isUploading ? null : uploadAudio,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30),
-                      ),
+                      elevation: 2,
                     ),
                     child: Text(
-                      isUploading ? 'Uploading...' : 'Upload To API',
-                      style: const TextStyle(color: Colors.white),
+                      isRecording
+                          ? 'Listening...'
+                          : isUploading
+                              ? 'Sending...'
+                              : '🎤 Say it',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ),
@@ -450,7 +510,6 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    // زر Back
                     SizedBox(
                       width: 100,
                       height: 40,
@@ -467,12 +526,14 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
                         ),
                         child: const Text(
                           'Back',
-                          style: TextStyle(fontSize: 16, color: Colors.white),
+                          style: TextStyle(
+                            fontSize: 16,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ),
 
-                    // زر Next
                     SizedBox(
                       width: 100,
                       height: 40,
@@ -494,7 +555,10 @@ class _StrawberryScreenState extends State<StrawberryScreen> {
                         ),
                         child: const Text(
                           'Next',
-                          style: TextStyle(fontSize: 16, color: Colors.white),
+                          style: TextStyle(
+                            fontSize: 16,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ),

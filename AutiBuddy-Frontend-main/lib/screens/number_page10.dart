@@ -1,11 +1,21 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 
 import 'excrise_screens.dart';
 
-class NumbersPage10 extends StatelessWidget {
+class NumbersPage10 extends StatefulWidget {
   const NumbersPage10({super.key});
+
+  @override
+  State<NumbersPage10> createState() => _NumbersPage10State();
+}
+
+class _NumbersPage10State extends State<NumbersPage10> {
+  final FlutterTts tts = FlutterTts();
 
   Future<void> updateCorrectNumberAnswer(BuildContext context) async {
     final user = FirebaseAuth.instance.currentUser;
@@ -28,6 +38,46 @@ class NumbersPage10 extends StatelessWidget {
     }
   }
 
+  Future<void> showSuccessFeedback(BuildContext context) async {
+    final List<Map<String, String>> encouragements = [
+      {
+        "text": "🎉 Great job!",
+        "speech": "Great job",
+      },
+      {
+        "text": "⭐ Well done!",
+        "speech": "Well done",
+      },
+    ];
+
+    final Map<String, String> selected =
+        encouragements[Random().nextInt(encouragements.length)];
+
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          selected["text"] ?? "Great job!",
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+
+    await tts.setLanguage("en-US");
+    await tts.setSpeechRate(0.45);
+    await tts.setPitch(1.0);
+    await tts.speak(selected["speech"] ?? "Great job");
+
+    await Future.delayed(const Duration(seconds: 1));
+  }
+
   void showWrongAnswer(BuildContext context) {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -37,13 +87,10 @@ class NumbersPage10 extends StatelessWidget {
     );
   }
 
-  void showCompletedMessage(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Great job! Numbers activity completed 🎉'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+  @override
+  void dispose() {
+    tts.stop();
+    super.dispose();
   }
 
   @override
@@ -123,14 +170,16 @@ class NumbersPage10 extends StatelessWidget {
 
           if (!context.mounted) return;
 
-          showCompletedMessage(context);
+          await showSuccessFeedback(context);
+
+          if (!context.mounted) return;
 
           Navigator.pushAndRemoveUntil(
             context,
             MaterialPageRoute(
               builder: (context) => const ExercisesScreen(),
             ),
-            (route) => route.isFirst,
+            (route) => false,
           );
         } else {
           showWrongAnswer(context);

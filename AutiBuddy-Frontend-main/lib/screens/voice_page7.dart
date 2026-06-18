@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'voice_page8.dart';
@@ -31,12 +32,12 @@ class _FishScreenState extends State<FishScreen> {
   bool isRecording = false;
   bool isUploading = false;
 
+  bool showCelebration = false;
+  String celebrationText = "";
+
   String statusText = "Press Play Sound";
 
-  // موجود عندك في Firebase باسم apiChildId
-  static const int apiChildId = 4;
-
-  // غيّري الرقم لو Fish في Swagger له ID مختلف
+  static const int apiChildId = 1;
   static const int apiContentItemId = 7;
 
   Future<void> speakFish() async {
@@ -74,7 +75,7 @@ class _FishScreenState extends State<FishScreen> {
 
     setState(() {
       isRecording = true;
-      statusText = "Recording... say Fish";
+      statusText = "Listening... say Fish";
     });
 
     debugPrint("Recording Started");
@@ -106,7 +107,7 @@ class _FishScreenState extends State<FishScreen> {
 
     setState(() {
       isRecording = false;
-      statusText = "Recording saved. Ready to upload.";
+      statusText = "Sending...";
     });
 
     debugPrint("Recording Stopped");
@@ -165,9 +166,8 @@ class _FishScreenState extends State<FishScreen> {
       final bool success = data["success"] == true;
       final String recognizedText = data["recognizedText"]?.toString() ?? "";
 
-      final userRef = FirebaseFirestore.instance
-          .collection("users")
-          .doc(user.uid);
+      final userRef =
+          FirebaseFirestore.instance.collection("users").doc(user.uid);
 
       await FirebaseFirestore.instance.runTransaction((transaction) async {
         final snapshot = await transaction.get(userRef);
@@ -203,16 +203,30 @@ class _FishScreenState extends State<FishScreen> {
       showMessage(
         success ? "Good pronunciation: $accuracy%" : "Try again: $accuracy%",
       );
+
+      if (success) {
+        await showSuccessFeedback();
+      }
     } catch (e) {
       debugPrint("Upload Error: $e");
+
+      String errorMessage = e.toString();
+
+      if (e is DioException) {
+        debugPrint("API Error Status Code: ${e.response?.statusCode}");
+        debugPrint("API Error Response: ${e.response?.data}");
+
+        errorMessage =
+            e.response?.data?.toString() ?? e.message ?? e.toString();
+      }
 
       if (!mounted) return;
 
       setState(() {
-        statusText = "Upload failed";
+        statusText = "Upload failed: $errorMessage";
       });
 
-      showMessage("Error: $e");
+      showMessage("API Error: $errorMessage");
     } finally {
       if (mounted) {
         setState(() {
@@ -220,6 +234,68 @@ class _FishScreenState extends State<FishScreen> {
         });
       }
     }
+  }
+
+  Future<void> sayIt() async {
+    if (isRecording || isUploading) return;
+
+    try {
+      await startRecording();
+
+      await Future.delayed(const Duration(seconds: 4));
+
+      await stopRecording();
+
+      if (recordedWavBytes != null) {
+        await uploadAudio();
+      }
+    } catch (e) {
+      debugPrint("Say It Error: $e");
+
+      if (!mounted) return;
+
+      setState(() {
+        statusText = "Something went wrong";
+      });
+
+      showMessage("Error: $e");
+    }
+  }
+
+  Future<void> showSuccessFeedback() async {
+    final List<Map<String, String>> encouragements = [
+      {
+        "text": "🎉 Great job!",
+        "speech": "Great job",
+      },
+      {
+        "text": "⭐ Well done!",
+        "speech": "Well done",
+      },
+    ];
+
+    final Map<String, String> selected =
+        encouragements[Random().nextInt(encouragements.length)];
+
+    if (!mounted) return;
+
+    setState(() {
+      showCelebration = true;
+      celebrationText = selected["text"] ?? "";
+    });
+
+    await tts.setLanguage("en-US");
+    await tts.setSpeechRate(0.45);
+    await tts.setPitch(1.0);
+    await tts.speak(selected["speech"] ?? "Well done");
+
+    await Future.delayed(const Duration(seconds: 2));
+
+    if (!mounted) return;
+
+    setState(() {
+      showCelebration = false;
+    });
   }
 
   Uint8List buildWavFile({
@@ -273,7 +349,10 @@ class _FishScreenState extends State<FishScreen> {
 
   void showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ),
     );
   }
 
@@ -301,11 +380,9 @@ class _FishScreenState extends State<FishScreen> {
               children: [
                 const SizedBox(height: 20),
 
-                // صورة السمكة
                 ElevatedButton(
                   onPressed: () {
-                    // لو عايزة الصورة كمان تنطق Fish اكتبي هنا:
-                    // speakFish();
+                    // لو عايزة الصورة كمان تنطق Fish اكتبي هنا: speakFish();
                   },
                   style: ElevatedButton.styleFrom(
                     padding: EdgeInsets.zero,
@@ -336,11 +413,9 @@ class _FishScreenState extends State<FishScreen> {
 
                 const SizedBox(height: 30),
 
-                // اسم الحيوان
                 TextButton(
                   onPressed: () {
-                    // لو عايزة الكلمة كمان تنطق Fish اكتبي هنا:
-                    // speakFish();
+                    // لو عايزة الكلمة كمان تنطق Fish اكتبي هنا: speakFish();
                   },
                   child: const Text(
                     'The Fish',
@@ -357,12 +432,27 @@ class _FishScreenState extends State<FishScreen> {
                 Text(
                   statusText,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 14, color: Colors.grey),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: Colors.grey,
+                  ),
                 ),
+
+                const SizedBox(height: 12),
+
+                if (showCelebration)
+                  Text(
+                    celebrationText,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 34,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF2E9CCA),
+                    ),
+                  ),
 
                 const SizedBox(height: 20),
 
-                // زرار Play sound ينطق Fish
                 SizedBox(
                   width: 250,
                   height: 55,
@@ -390,58 +480,27 @@ class _FishScreenState extends State<FishScreen> {
 
                 SizedBox(
                   width: 250,
-                  height: 45,
+                  height: 55,
                   child: ElevatedButton(
-                    onPressed: isRecording ? null : startRecording,
+                    onPressed: (isRecording || isUploading) ? null : sayIt,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF2E9CCA),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(30),
                       ),
-                    ),
-                    child: const Text(
-                      'Start Recording',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 8),
-
-                SizedBox(
-                  width: 250,
-                  height: 45,
-                  child: ElevatedButton(
-                    onPressed: isRecording ? stopRecording : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.orange,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30),
-                      ),
-                    ),
-                    child: const Text(
-                      'Stop Recording',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 8),
-
-                SizedBox(
-                  width: 250,
-                  height: 45,
-                  child: ElevatedButton(
-                    onPressed: isUploading ? null : uploadAudio,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30),
-                      ),
+                      elevation: 2,
                     ),
                     child: Text(
-                      isUploading ? 'Uploading...' : 'Upload To API',
-                      style: const TextStyle(color: Colors.white),
+                      isRecording
+                          ? 'Listening...'
+                          : isUploading
+                              ? 'Sending...'
+                              : '🎤 Say it',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ),
@@ -451,7 +510,6 @@ class _FishScreenState extends State<FishScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    // زر Back
                     SizedBox(
                       width: 100,
                       height: 40,
@@ -468,12 +526,14 @@ class _FishScreenState extends State<FishScreen> {
                         ),
                         child: const Text(
                           'Back',
-                          style: TextStyle(fontSize: 16, color: Colors.white),
+                          style: TextStyle(
+                            fontSize: 16,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ),
 
-                    // زر Next
                     SizedBox(
                       width: 100,
                       height: 40,
@@ -495,7 +555,10 @@ class _FishScreenState extends State<FishScreen> {
                         ),
                         child: const Text(
                           'Next',
-                          style: TextStyle(fontSize: 16, color: Colors.white),
+                          style: TextStyle(
+                            fontSize: 16,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ),

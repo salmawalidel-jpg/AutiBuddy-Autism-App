@@ -1,11 +1,21 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 
 import 'number_page3.dart';
 
-class NumbersPage2 extends StatelessWidget {
+class NumbersPage2 extends StatefulWidget {
   const NumbersPage2({super.key});
+
+  @override
+  State<NumbersPage2> createState() => _NumbersPage2State();
+}
+
+class _NumbersPage2State extends State<NumbersPage2> {
+  final FlutterTts tts = FlutterTts();
 
   Future<void> updateCorrectNumberAnswer(BuildContext context) async {
     final user = FirebaseAuth.instance.currentUser;
@@ -28,6 +38,46 @@ class NumbersPage2 extends StatelessWidget {
     }
   }
 
+  Future<void> showSuccessFeedback(BuildContext context) async {
+    final List<Map<String, String>> encouragements = [
+      {
+        "text": "🎉 Great job!",
+        "speech": "Great job",
+      },
+      {
+        "text": "⭐ Well done!",
+        "speech": "Well done",
+      },
+    ];
+
+    final Map<String, String> selected =
+        encouragements[Random().nextInt(encouragements.length)];
+
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          selected["text"] ?? "Great job!",
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+
+    await tts.setLanguage("en-US");
+    await tts.setSpeechRate(0.45);
+    await tts.setPitch(1.0);
+    await tts.speak(selected["speech"] ?? "Great job");
+
+    await Future.delayed(const Duration(seconds: 1));
+  }
+
   void showWrongAnswer(BuildContext context) {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -35,6 +85,12 @@ class NumbersPage2 extends StatelessWidget {
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  @override
+  void dispose() {
+    tts.stop();
+    super.dispose();
   }
 
   @override
@@ -111,6 +167,10 @@ class NumbersPage2 extends StatelessWidget {
       onTap: () async {
         if (text == "TWO") {
           await updateCorrectNumberAnswer(context);
+
+          if (!context.mounted) return;
+
+          await showSuccessFeedback(context);
 
           if (!context.mounted) return;
 
